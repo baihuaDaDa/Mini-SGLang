@@ -11,11 +11,11 @@ tokenizer -> managers -> detokenizer
   - [ ] FIFO
   - [ ] chunk prefill
 - Cache Manager
-  - [ ] page size = 1
-  - [ ] page size > 1
+  - [x] page size = 1
+  - [x] page size > 1
   - [ ] RadixAttention
 - Model Runner
-  - [ ] TP
-  - [ ] Qwen3
+  - [x] TP
+  - [x] Qwen3
 - Optimization
   - [ ] CUDA graph (decode)
