@@ -112,7 +112,7 @@ class Batch:
             )
         return req_pool_indices
 
-    def alloc_token_slots(self, num_tokens: int, backup_state: bool = False) -> torch.Tensor:
+    def alloc_token_slots(self, num_tokens: int) -> torch.Tensor:
         out_cache_loc = self.token_to_kv_pool_allocator.alloc(num_tokens).to(
             self.device, non_blocking=True
         )
@@ -125,6 +125,44 @@ class Batch:
             )
             logger.error(error_msg)
             raise RuntimeError(error_msg)
+        return out_cache_loc
+
+    def alloc_paged_token_slots_extend(
+        self,
+        prefix_lens: torch.Tensor,
+        seq_lens: torch.Tensor,
+        last_loc: torch.Tensor,
+        extend_num_tokens: int,
+    ):
+        out_cache_loc = self.token_to_kv_pool_allocator.alloc_extend(
+            prefix_lens, seq_lens, last_loc, extend_num_tokens
+        )
+        if out_cache_loc is None:
+            error_msg = (
+                f"Prefill out of memory. Try to lower your batch size.\n"
+                f"Try to allocate {extend_num_tokens} tokens.\n"
+                f"{self._available_and_evictable_str()}"
+            )
+            logger.error(error_msg)
+            raise RuntimeError(error_msg)
+
+        return out_cache_loc
+
+    def alloc_paged_token_slots_decode(
+        self,
+        seq_lens: torch.Tensor,
+        last_loc: torch.Tensor,
+    ):
+        out_cache_loc = self.token_to_kv_pool_allocator.alloc_decode(seq_lens, last_loc)
+        if out_cache_loc is None:
+            error_msg = (
+                f"Decode out of memory. Try to lower your batch size.\n"
+                f"Try to allocate {len(seq_lens)} tokens.\n"
+                f"{self._available_and_evictable_str()}"
+            )
+            logger.error(error_msg)
+            raise RuntimeError(error_msg)
+
         return out_cache_loc
 
     def prepare_for_extend(self):
@@ -168,7 +206,7 @@ class Batch:
         if self.token_to_kv_pool_allocator.page_size == 1:
             out_cache_loc = self.alloc_token_slots(extend_num_tokens)
         else:
-            last_loc = get_last_loc(
+            last_loc = get_last_loc_torch(
                 self.req_to_token_pool.req_to_token,
                 req_pool_indices_tensor,
                 prefix_lens_tensor,
@@ -239,3 +277,14 @@ class Batch:
         self.req_to_token_pool.write(
             (self.req_pool_indices, locs), self.out_cache_loc.to(torch.int32)
         )
+
+def get_last_loc_torch(
+    req_to_token: torch.Tensor,
+    req_pool_indices_tensor: torch.Tensor,
+    prefix_lens_tensor: torch.Tensor,
+) -> torch.Tensor:
+    return torch.where(
+        prefix_lens_tensor > 0,
+        req_to_token[req_pool_indices_tensor, prefix_lens_tensor - 1],
+        torch.full_like(prefix_lens_tensor, -1),
+    )
